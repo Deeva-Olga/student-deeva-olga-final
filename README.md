@@ -96,4 +96,3 @@ WHERE as_of_date = '2026-10-01' AND k = 2
 GROUP BY segment_id;
 ```
 
-Результат: 0.665 ms, Seq Scan на 4979 строк.
