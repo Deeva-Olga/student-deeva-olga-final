@@ -1,0 +1,77 @@
+version: '3.8'
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.7.3
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://deeva:deeva123@postgres:5432/dwh_final
+    AIRFLOW__CORE__FERNET_KEY: ''
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__LOAD_DEFAULT_CONNECTIONS: 'false'
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./data:/opt/airflow/data
+    - ./results:/opt/airflow/results
+    - ./pyspark:/opt/airflow/pyspark
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: dwh_final_postgres
+    environment:
+      POSTGRES_USER: deeva
+      POSTGRES_PASSWORD: deeva123
+      POSTGRES_DB: dwh_final
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "deeva", "-d", "dwh_final"]
+      interval: 5s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: dwh_final_webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: dwh_final_scheduler
+    command: scheduler
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: dwh_final_init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        echo ">>> Инициализация БД Airflow..."
+        airflow db migrate
+        echo ">>> Создание пользователя admin..."
+        airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || echo "User exists"
+        echo ">>> Инициализация завершена!"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_UPGRADE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+
+volumes:
+  pgdata:
